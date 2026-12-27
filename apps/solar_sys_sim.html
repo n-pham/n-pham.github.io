@@ -1,0 +1,1491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solar &amp; Sky Dual-Pane Lab — Refnotes</title>
+  <style>
+    /* =========================================================================
+       Design Tokens & Base Reset (Self-contained dark space theme)
+       ========================================================================= */
+    :root {
+      --bg-app: #060913;
+      --bg-panel: #0c1222;
+      --bg-panel-elev: #121b33;
+      --border-subtle: rgba(148, 163, 184, 0.18);
+      --border-strong: rgba(148, 163, 184, 0.34);
+      --text-primary: #e6edf7;
+      --text-secondary: #9fb0c9;
+      --accent-sun: #fbbf24;
+      --accent-earth: #38bdf8;
+      --accent-mars: #f97316;
+      --accent-sat: #34d399;
+      --accent-ship: #f472b6;
+      --accent-meteor: #a5f3fc;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 7px;
+      --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    .app {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      max-width: 1680px;
+      margin: 0 auto;
+    }
+
+    /* =========================================================================
+       Header & Controls
+       ========================================================================= */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 10px 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand h1 {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .schematic-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--accent-sun);
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.28);
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    button {
+      appearance: none;
+      background: var(--bg-panel-elev);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 6px 11px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.06s ease;
+      touch-action: manipulation;
+    }
+
+    button:hover {
+      background: #1b2849;
+      border-color: var(--border-strong);
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    button.primary {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #bae6fd;
+    }
+
+    button[aria-pressed="true"] {
+      background: rgba(52, 211, 153, 0.16);
+      border-color: rgba(52, 211, 153, 0.48);
+      color: #a7f3d0;
+    }
+
+    .slider-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--bg-panel-elev);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 5px 10px;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .slider-group input[type="range"] {
+      width: 96px;
+      accent-color: var(--accent-earth);
+      cursor: pointer;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .cycle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .cycle-bar {
+      width: 56px;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.2);
+      overflow: hidden;
+    }
+
+    .cycle-bar > i {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-earth), var(--accent-ship));
+      transition: width 0.08s linear;
+    }
+
+    /* =========================================================================
+       Dual-Pane Layout
+       ========================================================================= */
+    .panes {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      min-height: 520px;
+    }
+
+    @media (max-width: 980px) {
+      .panes {
+        grid-template-columns: 1fr;
+        min-height: auto;
+      }
+      .pane {
+        min-height: 360px;
+      }
+    }
+
+    .pane {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .pane-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: rgba(10, 16, 31, 0.85);
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 0.8rem;
+      z-index: 2;
+    }
+
+    .pane-title {
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .pane-meta {
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .canvas-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      width: 100%;
+      min-height: 320px;
+      background: #040711;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+      padding: 7px 12px;
+      background: rgba(10, 16, 31, 0.85);
+      border-top: 1px solid var(--border-subtle);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .sky-hud {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .hud-card {
+      background: rgba(6, 11, 24, 0.72);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: var(--radius-sm);
+      padding: 6px 10px;
+      font-size: 0.75rem;
+      line-height: 1.35;
+      color: var(--text-secondary);
+    }
+
+    .hud-card strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 50;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar" role="region" aria-label="Simulation Controls">
+      <div class="brand">
+        <h1>Solar &amp; Sky Dual-Pane Lab</h1>
+        <span class="schematic-badge" title="Sizes, distances, and speeds are schematic for educational clarity">Schematic Scale</span>
+      </div>
+
+      <div class="controls">
+        <button id="btnPlayPause" class="primary" type="button" aria-pressed="false">
+          <span id="playIcon">❚❚</span>
+          <span id="playLabel">Pause</span>
+        </button>
+
+        <div class="slider-group">
+          <label for="speedSlider">Speed</label>
+          <input id="speedSlider" type="range" min="0.2" max="5" step="0.1" value="0.4" />
+          <span id="speedValue" class="mono">0.4×</span>
+        </div>
+
+        <button id="btnRestart" type="button" title="Restart loop cycle from t = 0">
+          <span>↺</span>
+          <span>Restart</span>
+        </button>
+
+        <div class="cycle-pill" title="Master simulation loop progress">
+          <span>Loop</span>
+          <div class="cycle-bar"><i id="cycleBarFill"></i></div>
+          <span id="cyclePct" class="mono">0%</span>
+        </div>
+
+        <button id="btnTrajectories" type="button" aria-pressed="true" title="Toggle dimmed trajectory lines">
+          <span>┄</span>
+          <span>Trajectories</span>
+        </button>
+
+        <button id="btnSatellite" type="button" aria-pressed="true" title="Show or hide the satellite">
+          <span>🛰</span>
+          <span>Satellite</span>
+        </button>
+
+        <button id="btnResetCam" type="button" title="Reset orbital camera zoom and pan">
+          <span>⌖</span>
+          <span>Reset Cam</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="panes">
+      <section class="pane" aria-label="Top-Down Orbital Rig">
+        <div class="pane-header">
+          <div class="pane-title">Pane 1 · Top-Down Orbital Rig</div>
+          <div class="pane-meta" id="camMeta">Drag to pan · Scroll to zoom</div>
+        </div>
+        <div class="canvas-wrap" id="orbitWrap">
+          <canvas id="orbitCanvas"></canvas>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><i class="dot" style="background: var(--accent-sun)"></i>Sun</span>
+          <span class="legend-item"><i class="dot" style="background: var(--accent-earth)"></i>Earth + Pin</span>
+          <span class="legend-item"><i class="dot" style="background: #cbd5e1"></i>Moon</span>
+          <span class="legend-item"><i class="dot" style="background: var(--accent-mars)"></i>Mars</span>
+          <span class="legend-item"><i class="dot" style="background: var(--accent-sat)"></i>Satellite</span>
+          <span class="legend-item"><i class="dot" style="background: var(--accent-ship)"></i>Spaceship</span>
+          <span class="legend-item"><i class="dot" style="background: var(--accent-meteor)"></i>Shooting Star</span>
+        </div>
+      </section>
+
+      <section class="pane" aria-label="Synced Sky View from Earth Pin">
+        <div class="pane-header">
+          <div class="pane-title">Pane 2 · Observer Sky View (Earth Pin)</div>
+          <div class="pane-meta" id="skyMeta">Local ~12:00</div>
+        </div>
+        <div class="canvas-wrap" id="skyWrap">
+          <div class="sky-hud">
+            <div class="hud-card" id="hudTime">
+              <div>Time: <strong class="mono" id="hudClock">--:--</strong> · <strong id="hudPhase">Daylight</strong></div>
+              <div>Moon Phase: <strong id="hudMoonPhase">—</strong></div>
+            </div>
+            <div class="hud-card" id="hudMission" style="text-align: right;">
+              <div>Mission: <strong id="hudLeg">Earth → Mars Flyby</strong></div>
+              <div>Meteor: <strong id="hudMeteor">Standby</strong></div>
+            </div>
+          </div>
+          <canvas id="skyCanvas"></canvas>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // =======================================================================
+      // Configuration & Schematic Constants
+      // =======================================================================
+      const LOOP_DURATION = 48; // seconds at 1.0x speed for a full master cycle
+
+      const CONFIG = {
+        sunRadius: 28,
+        earthOrbitR: 138,
+        marsOrbitR: 222,
+        earthRadius: 12,
+        marsRadius: 9,
+        moonRadius: 4.2,
+        moonOrbitR: 28,
+        satOrbitR: 19,
+
+        earthAngularSpeed: (Math.PI * 2) / LOOP_DURATION,
+        marsAngularSpeed: (Math.PI * 2) / (LOOP_DURATION * 1.88),
+        moonAngularSpeed: (Math.PI * 2) / (LOOP_DURATION / 6),
+        pinSpinSpeed: (Math.PI * 2) / (LOOP_DURATION / 4),
+
+        meteorStart: 0.56,
+        meteorEnd: 0.74
+      };
+
+      // =======================================================================
+      // Application State
+      // =======================================================================
+      const state = {
+        playing: true,
+        speed: 0.4,
+        simTime: 0,
+        showTrajectories: true,
+        showSatellite: true,
+        camera: {
+          zoom: 1.0,
+          panX: 0,
+          panY: 0,
+          dragging: false,
+          lastX: 0,
+          lastY: 0
+        },
+        starfield: []
+      };
+
+      // =======================================================================
+      // DOM References (with safe null guards)
+      // =======================================================================
+      const orbitCanvas = document.getElementById("orbitCanvas");
+      const skyCanvas = document.getElementById("skyCanvas");
+      const orbitCtx = orbitCanvas && orbitCanvas.getContext ? orbitCanvas.getContext("2d") : null;
+      const skyCtx = skyCanvas && skyCanvas.getContext ? skyCanvas.getContext("2d") : null;
+
+      if (!orbitCanvas || !skyCanvas || !orbitCtx || !skyCtx) {
+        return;
+      }
+
+      const btnPlayPause = document.getElementById("btnPlayPause");
+      const playIcon = document.getElementById("playIcon");
+      const playLabel = document.getElementById("playLabel");
+      const speedSlider = document.getElementById("speedSlider");
+      const speedValue = document.getElementById("speedValue");
+      const btnRestart = document.getElementById("btnRestart");
+      const btnTrajectories = document.getElementById("btnTrajectories");
+      const btnSatellite = document.getElementById("btnSatellite");
+      const btnResetCam = document.getElementById("btnResetCam");
+
+      const cycleBarFill = document.getElementById("cycleBarFill");
+      const cyclePct = document.getElementById("cyclePct");
+      const camMeta = document.getElementById("camMeta");
+      const skyMeta = document.getElementById("skyMeta");
+      const hudClock = document.getElementById("hudClock");
+      const hudPhase = document.getElementById("hudPhase");
+      const hudMoonPhase = document.getElementById("hudMoonPhase");
+      const hudLeg = document.getElementById("hudLeg");
+      const hudMeteor = document.getElementById("hudMeteor");
+      const toastEl = document.getElementById("toast");
+
+      let toastTimer = null;
+      function showToast(msg) {
+        if (!toastEl) return;
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
+      }
+
+      // =======================================================================
+      // Math & Geometry Helpers
+      // =======================================================================
+      function normalizeAngle(a) {
+        const twoPi = Math.PI * 2;
+        return ((a % twoPi) + twoPi) % twoPi;
+      }
+
+      function wrapAngle(a) {
+        let r = (a + Math.PI) % (Math.PI * 2);
+        if (r < 0) r += Math.PI * 2;
+        return r - Math.PI;
+      }
+
+      function lerpVec(a, b, t) {
+        return {
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t
+        };
+      }
+
+      function smoothstep(x) {
+        const t = Math.max(0, Math.min(1, x));
+        return t * t * (3 - 2 * t);
+      }
+
+      function samplePolyline(pts, u) {
+        if (!Array.isArray(pts) || pts.length === 0) return { x: 0, y: 0 };
+        const clamped = Math.max(0, Math.min(1, u));
+        const scaled = clamped * (pts.length - 1);
+        const i = Math.floor(scaled);
+        const frac = scaled - i;
+        const a = pts[i];
+        const b = pts[Math.min(pts.length - 1, i + 1)];
+        return lerpVec(a, b, frac);
+      }
+
+      function buildMeteorTrajectorySamples(steps = 84) {
+        const pts = [];
+        // Smooth gravity-deflected flyby: approaches near the Sun, curves around
+        // the Sun's pull (without hitting or bouncing back), then exits outward.
+        const mu = 26000;
+        const dt = 0.045;
+        let x = -390;
+        let y = -112;
+        let vx = 132;
+        let vy = 12;
+
+        for (let i = 0; i <= steps; i++) {
+          pts.push({ x, y });
+          const r2 = x * x + y * y;
+          const r = Math.sqrt(r2) || 1;
+          const softR2 = r2 + 6400;
+          const accel = mu / (softR2 * Math.sqrt(softR2));
+
+          // Radial pull toward the Sun plus a subtle tangential deflection so it
+          // bends smoothly around the Sun instead of diving straight in.
+          const tx = -y / r;
+          const ty = x / r;
+          const bendBoost = accel * 0.36;
+
+          let ax = (-x / r) * accel + tx * bendBoost;
+          let ay = (-y / r) * accel + ty * bendBoost;
+
+          const minClearance = CONFIG.sunRadius + 30;
+          if (r < minClearance) {
+            const push = (minClearance - r) * 10;
+            ax += (x / r) * push;
+            ay += (y / r) * push;
+          }
+
+          vx += ax * dt;
+          vy += ay * dt;
+          x += vx * dt;
+          y += vy * dt;
+        }
+        return pts;
+      }
+
+      const METEOR_SAMPLES = buildMeteorTrajectorySamples(84);
+
+      function computeBodies(t) {
+        const safeT = Number.isFinite(t) ? t : 0;
+        const earthAngle = safeT * CONFIG.earthAngularSpeed;
+        const marsAngle = safeT * CONFIG.marsAngularSpeed + 1.1;
+        const moonAngle = safeT * CONFIG.moonAngularSpeed;
+
+        const earth = {
+          x: Math.cos(earthAngle) * CONFIG.earthOrbitR,
+          y: Math.sin(earthAngle) * CONFIG.earthOrbitR
+        };
+
+        const mars = {
+          x: Math.cos(marsAngle) * CONFIG.marsOrbitR,
+          y: Math.sin(marsAngle) * CONFIG.marsOrbitR
+        };
+
+        const moon = {
+          x: earth.x + Math.cos(moonAngle) * CONFIG.moonOrbitR,
+          y: earth.y + Math.sin(moonAngle) * CONFIG.moonOrbitR
+        };
+
+        // Observer pin rotates around Earth to create day/night cycles
+        const sunToEarthAngle = Math.atan2(-earth.y, -earth.x);
+        const pinAngle = sunToEarthAngle + Math.PI + safeT * CONFIG.pinSpinSpeed;
+        const pin = {
+          angle: pinAngle,
+          x: earth.x + Math.cos(pinAngle) * CONFIG.earthRadius,
+          y: earth.y + Math.sin(pinAngle) * CONFIG.earthRadius
+        };
+
+        // Non-round satellite locked to the pin, offset to the side
+        const satOffsetAngle = 0.42;
+        const satAngle = pinAngle + satOffsetAngle;
+        const sat = {
+          angle: satAngle,
+          x: earth.x + Math.cos(satAngle) * CONFIG.satOrbitR,
+          y: earth.y + Math.sin(satAngle) * CONFIG.satOrbitR
+        };
+
+        // Spaceship flyby/orbit loop around Mars (no landing)
+        const loopU = ((safeT % LOOP_DURATION) + LOOP_DURATION) % LOOP_DURATION / LOOP_DURATION;
+        const marsFlybyR = CONFIG.marsRadius + 18;
+        const marsApproach = {
+          x: mars.x + Math.cos(marsAngle - 1.15) * marsFlybyR,
+          y: mars.y + Math.sin(marsAngle - 1.15) * marsFlybyR
+        };
+        const marsDepart = {
+          x: mars.x + Math.cos(marsAngle + 1.15) * marsFlybyR,
+          y: mars.y + Math.sin(marsAngle + 1.15) * marsFlybyR
+        };
+
+        let shipPos;
+        let shipHeading;
+        let legLabel;
+
+        if (loopU < 0.42) {
+          const k = smoothstep(loopU / 0.42);
+          shipPos = lerpVec(earth, marsApproach, k);
+          shipHeading = Math.atan2(marsApproach.y - earth.y, marsApproach.x - earth.x);
+          legLabel = "Earth → Mars Flyby";
+        } else if (loopU < 0.58) {
+          const arcK = (loopU - 0.42) / 0.16;
+          const arcAngle = marsAngle - 1.15 + arcK * 2.3;
+          shipPos = {
+            x: mars.x + Math.cos(arcAngle) * marsFlybyR,
+            y: mars.y + Math.sin(arcAngle) * marsFlybyR
+          };
+          shipHeading = arcAngle + Math.PI * 0.5;
+          legLabel = "Orbiting Mars";
+        } else if (loopU < 0.98) {
+          const k = smoothstep((loopU - 0.58) / 0.40);
+          shipPos = lerpVec(marsDepart, earth, k);
+          shipHeading = Math.atan2(earth.y - marsDepart.y, earth.x - marsDepart.x);
+          legLabel = "Mars → Earth";
+        } else {
+          shipPos = { x: earth.x, y: earth.y };
+          shipHeading = earthAngle;
+          legLabel = "Return / Loop";
+        }
+
+        // Eclipse alignment detection
+        const earthToMoonAngle = Math.atan2(moon.y - earth.y, moon.x - earth.x);
+        const moonToSunAngle = Math.atan2(-moon.y, -moon.x);
+        const moonEarthAngle = Math.atan2(earth.y - moon.y, earth.x - moon.x);
+
+        const solarAlignDiff = Math.abs(wrapAngle(earthToMoonAngle - sunToEarthAngle));
+        const lunarAlignDiff = Math.abs(wrapAngle(moonToSunAngle - moonEarthAngle));
+        // Tighter angular window so eclipses trigger right as the Moon transits
+        // across the Sun-Earth line instead of darkening early or lingering.
+        const eclipseThreshold = 0.085;
+
+        const solarEclipse = solarAlignDiff < eclipseThreshold;
+        const lunarEclipse = !solarEclipse && lunarAlignDiff < eclipseThreshold;
+        const eclipseSeverity = solarEclipse
+          ? Math.max(0, 1 - solarAlignDiff / eclipseThreshold)
+          : lunarEclipse
+            ? Math.max(0, 1 - lunarAlignDiff / eclipseThreshold)
+            : 0;
+
+        // Shooting star
+        const meteorActive = loopU >= CONFIG.meteorStart && loopU <= CONFIG.meteorEnd;
+        const meteorU = meteorActive
+          ? (loopU - CONFIG.meteorStart) / (CONFIG.meteorEnd - CONFIG.meteorStart)
+          : 0;
+        const meteorPos = samplePolyline(METEOR_SAMPLES, meteorU);
+        const meteorPrev = samplePolyline(METEOR_SAMPLES, Math.max(0, meteorU - 0.08));
+        const earthToMeteorAngle = Math.atan2(meteorPos.y - earth.y, meteorPos.x - earth.x);
+        const pinFacingMeteor = Math.cos(wrapAngle(earthToMeteorAngle - pinAngle)) > 0.35;
+        const pinSunDot = Math.cos(wrapAngle(sunToEarthAngle - pinAngle));
+        const pinNightOrTwilight = pinSunDot < 0.25;
+        const meteorVisibleFromPin = meteorActive && pinFacingMeteor && pinNightOrTwilight;
+
+        return {
+          earth,
+          mars,
+          moon,
+          sat,
+          pin,
+          ship: shipPos,
+          shipHeading,
+          legLabel,
+          loopU,
+          eclipse: {
+            solar: solarEclipse,
+            lunar: lunarEclipse,
+            severity: eclipseSeverity
+          },
+          meteor: {
+            active: meteorActive,
+            visibleFromPin: meteorVisibleFromPin,
+            dirAngle: earthToMeteorAngle,
+            u: meteorU,
+            pos: meteorPos,
+            prev: meteorPrev,
+            samples: METEOR_SAMPLES
+          }
+        };
+      }
+
+      function buildShipTrajectorySamples(steps = 96) {
+        const pts = [];
+        for (let i = 0; i <= steps; i++) {
+          const sampleT = (i / steps) * LOOP_DURATION;
+          pts.push(computeBodies(sampleT).ship);
+        }
+        return pts;
+      }
+
+      const SHIP_SAMPLES = buildShipTrajectorySamples(96);
+
+      // =======================================================================
+      // Starfield & Resize
+      // =======================================================================
+      function initStarfield() {
+        let seed = 133742;
+        const rand = () => {
+          seed = (seed * 1664525 + 1013904223) % 4294967296;
+          return seed / 4294967296;
+        };
+        state.starfield = Array.from({ length: 140 }, () => ({
+          x: rand(),
+          y: rand(),
+          r: 0.6 + rand() * 1.5,
+          a: 0.25 + rand() * 0.7,
+          twinkle: rand() * Math.PI * 2
+        }));
+      }
+
+      function resizeCanvases() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        for (const canvas of [orbitCanvas, skyCanvas]) {
+          const wrap = canvas.parentElement;
+          if (!wrap) continue;
+          const rect = wrap.getBoundingClientRect();
+          const w = Math.max(1, Math.floor(rect.width));
+          const h = Math.max(1, Math.floor(rect.height));
+          const targetW = Math.floor(w * dpr);
+          const targetH = Math.floor(h * dpr);
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+          }
+        }
+      }
+
+      function drawStars(ctx, w, h, drift, opacity) {
+        ctx.save();
+        for (const s of state.starfield) {
+          const x = ((s.x + drift * 0.015) % 1) * w;
+          const y = s.y * h;
+          const pulse = 0.65 + 0.35 * Math.sin(state.simTime * 2.1 + s.twinkle);
+          ctx.fillStyle = `rgba(226, 232, 240, ${(s.a * pulse * opacity).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawLabel(ctx, text, x, y, color) {
+        ctx.save();
+        ctx.font = '600 10.5px "Inter", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = color;
+        ctx.fillText(text, x, y);
+        ctx.restore();
+      }
+
+      // =======================================================================
+      // Pane 1: Orbital Rig Renderer
+      // =======================================================================
+      function drawOrbitPane(bodies) {
+        const ctx = orbitCtx;
+        const w = orbitCanvas.width;
+        const h = orbitCanvas.height;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        ctx.save();
+        ctx.clearRect(0, 0, w, h);
+        drawStars(ctx, w, h, state.simTime * 0.15, 0.75);
+
+        const baseScale = Math.min(w, h) / 560;
+        const scale = baseScale * state.camera.zoom;
+        ctx.translate(w * 0.5 + state.camera.panX * dpr, h * 0.5 + state.camera.panY * dpr);
+        ctx.scale(scale, scale);
+
+        if (state.showTrajectories) {
+          ctx.save();
+          ctx.setLineDash([5, 6]);
+          ctx.lineWidth = 1.25;
+
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+          ctx.beginPath();
+          ctx.arc(0, 0, CONFIG.earthOrbitR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = "rgba(249, 115, 22, 0.22)";
+          ctx.beginPath();
+          ctx.arc(0, 0, CONFIG.marsOrbitR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = "rgba(203, 213, 225, 0.24)";
+          ctx.beginPath();
+          ctx.arc(bodies.earth.x, bodies.earth.y, CONFIG.moonOrbitR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (state.showSatellite) {
+            ctx.strokeStyle = "rgba(52, 211, 153, 0.28)";
+            ctx.beginPath();
+            ctx.arc(bodies.earth.x, bodies.earth.y, CONFIG.satOrbitR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.strokeStyle = "rgba(244, 114, 182, 0.30)";
+          ctx.beginPath();
+          SHIP_SAMPLES.forEach((p, idx) => {
+            if (idx === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.stroke();
+
+          ctx.strokeStyle = "rgba(165, 243, 252, 0.28)";
+          ctx.beginPath();
+          bodies.meteor.samples.forEach((p, idx) => {
+            if (idx === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Sun
+        const sunCorona = ctx.createRadialGradient(0, 0, CONFIG.sunRadius * 0.4, 0, 0, CONFIG.sunRadius * 2.55);
+        sunCorona.addColorStop(0, "rgba(254, 240, 138, 0.95)");
+        sunCorona.addColorStop(0.32, "rgba(251, 191, 36, 0.55)");
+        sunCorona.addColorStop(0.7, "rgba(245, 158, 11, 0.14)");
+        sunCorona.addColorStop(1, "rgba(245, 158, 11, 0)");
+        ctx.fillStyle = sunCorona;
+        ctx.beginPath();
+        ctx.arc(0, 0, CONFIG.sunRadius * 2.55, 0, Math.PI * 2);
+        ctx.fill();
+
+        const sunCore = ctx.createRadialGradient(-6, -6, 3, 0, 0, CONFIG.sunRadius);
+        sunCore.addColorStop(0, "#fef9c3");
+        sunCore.addColorStop(0.55, "#fbbf24");
+        sunCore.addColorStop(1, "#d97706");
+        ctx.fillStyle = sunCore;
+        ctx.beginPath();
+        ctx.arc(0, 0, CONFIG.sunRadius, 0, Math.PI * 2);
+        ctx.fill();
+        drawLabel(ctx, "Sun", 0, CONFIG.sunRadius + 13, "#fde68a");
+
+        // Depth-sort Mars and Moon relative to Earth so when the Moon sits
+        // between Earth and Mars, the Moon occludes Mars instead of vice versa.
+        const moonDistFromEarth = Math.hypot(bodies.moon.x - bodies.earth.x, bodies.moon.y - bodies.earth.y);
+        const marsDistFromEarth = Math.hypot(bodies.mars.x - bodies.earth.x, bodies.mars.y - bodies.earth.y);
+        const moonInFrontOfMars = moonDistFromEarth < marsDistFromEarth;
+
+        const drawMars = () => {
+          const marsSunAngle = Math.atan2(-bodies.mars.y, -bodies.mars.x);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(bodies.mars.x, bodies.mars.y, CONFIG.marsRadius, 0, Math.PI * 2);
+          ctx.fillStyle = "#431407";
+          ctx.fill();
+          ctx.clip();
+          const marsGrad = ctx.createRadialGradient(
+            bodies.mars.x + Math.cos(marsSunAngle) * CONFIG.marsRadius * 0.4,
+            bodies.mars.y + Math.sin(marsSunAngle) * CONFIG.marsRadius * 0.4,
+            1,
+            bodies.mars.x,
+            bodies.mars.y,
+            CONFIG.marsRadius * 1.2
+          );
+          marsGrad.addColorStop(0, "#fdba74");
+          marsGrad.addColorStop(0.6, "#ea580c");
+          marsGrad.addColorStop(1, "#7c2d12");
+          ctx.fillStyle = marsGrad;
+          ctx.fillRect(
+            bodies.mars.x - CONFIG.marsRadius,
+            bodies.mars.y - CONFIG.marsRadius,
+            CONFIG.marsRadius * 2,
+            CONFIG.marsRadius * 2
+          );
+          ctx.restore();
+          drawLabel(ctx, "Mars", bodies.mars.x, bodies.mars.y - CONFIG.marsRadius - 9, "#fdba74");
+        };
+
+        // Earth
+        const sunToEarthAngle = Math.atan2(-bodies.earth.y, -bodies.earth.x);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(bodies.earth.x, bodies.earth.y, CONFIG.earthRadius, 0, Math.PI * 2);
+        ctx.fillStyle = "#162642";
+        ctx.fill();
+        ctx.clip();
+
+        const litGrad = ctx.createRadialGradient(
+          bodies.earth.x + Math.cos(sunToEarthAngle) * CONFIG.earthRadius * 0.45,
+          bodies.earth.y + Math.sin(sunToEarthAngle) * CONFIG.earthRadius * 0.45,
+          1,
+          bodies.earth.x,
+          bodies.earth.y,
+          CONFIG.earthRadius * 1.25
+        );
+        litGrad.addColorStop(0, "#7dd3fc");
+        litGrad.addColorStop(0.65, "#0ea5e9");
+        litGrad.addColorStop(1, "#0369a1");
+        ctx.fillStyle = litGrad;
+        ctx.beginPath();
+        ctx.arc(
+          bodies.earth.x,
+          bodies.earth.y,
+          CONFIG.earthRadius,
+          sunToEarthAngle - Math.PI * 0.52,
+          sunToEarthAngle + Math.PI * 0.52
+        );
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(18, 30, 54, 0.78)";
+        ctx.beginPath();
+        ctx.arc(
+          bodies.earth.x,
+          bodies.earth.y,
+          CONFIG.earthRadius,
+          sunToEarthAngle + Math.PI * 0.48,
+          sunToEarthAngle - Math.PI * 0.48
+        );
+        ctx.fill();
+
+        // Subtle Moon bounce light on Earth's night side
+        const earthToMoonAngle = Math.atan2(bodies.moon.y - bodies.earth.y, bodies.moon.x - bodies.earth.x);
+        if (Math.cos(wrapAngle(earthToMoonAngle - sunToEarthAngle)) < 0.25) {
+          const bounceX = bodies.earth.x + Math.cos(earthToMoonAngle) * CONFIG.earthRadius * 0.85;
+          const bounceY = bodies.earth.y + Math.sin(earthToMoonAngle) * CONFIG.earthRadius * 0.85;
+          const bounceGrad = ctx.createRadialGradient(bounceX, bounceY, 0.5, bounceX, bounceY, CONFIG.earthRadius * 1.15);
+          bounceGrad.addColorStop(0, "rgba(203, 213, 225, 0.36)");
+          bounceGrad.addColorStop(1, "rgba(203, 213, 225, 0)");
+          ctx.fillStyle = bounceGrad;
+          ctx.beginPath();
+          ctx.arc(bodies.earth.x, bodies.earth.y, CONFIG.earthRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.42)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(bodies.earth.x, bodies.earth.y, CONFIG.earthRadius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Observer pin
+        const pinInSunlight = Math.cos(wrapAngle(bodies.pin.angle - sunToEarthAngle)) >= 0;
+        ctx.strokeStyle = "rgba(253, 224, 71, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bodies.earth.x, bodies.earth.y);
+        ctx.lineTo(
+          bodies.pin.x + Math.cos(bodies.pin.angle) * 14,
+          bodies.pin.y + Math.sin(bodies.pin.angle) * 14
+        );
+        ctx.stroke();
+
+        ctx.fillStyle = pinInSunlight ? "#fef08a" : "#f59e0b";
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(bodies.pin.x, bodies.pin.y, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawLabel(ctx, "Earth", bodies.earth.x, bodies.earth.y - CONFIG.earthRadius - 9, "#7dd3fc");
+
+        const drawMoon = () => {
+          const moonToSunAngle = Math.atan2(-bodies.moon.y, -bodies.moon.x);
+          const moonEarthAngle = Math.atan2(bodies.earth.y - bodies.moon.y, bodies.earth.x - bodies.moon.x);
+          const moonEarthDist = Math.hypot(bodies.earth.x - bodies.moon.x, bodies.earth.y - bodies.moon.y);
+          const eclipseAlign = Math.abs(wrapAngle(moonToSunAngle - moonEarthAngle));
+          const inEarthShadow = eclipseAlign < 0.14 && moonEarthDist < CONFIG.earthOrbitR * 0.45;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(bodies.moon.x, bodies.moon.y, CONFIG.moonRadius, 0, Math.PI * 2);
+          ctx.fillStyle = "#e2e8f0";
+          ctx.fill();
+          ctx.clip();
+
+          ctx.fillStyle = "rgba(9, 15, 30, 0.78)";
+          ctx.beginPath();
+          ctx.arc(
+            bodies.moon.x,
+            bodies.moon.y,
+            CONFIG.moonRadius,
+            moonToSunAngle + Math.PI * 0.48,
+            moonToSunAngle - Math.PI * 0.48
+          );
+          ctx.fill();
+
+          if (inEarthShadow || bodies.eclipse.lunar) {
+            const shadowStrength = bodies.eclipse.lunar
+              ? Math.max(0.55, bodies.eclipse.severity)
+              : Math.max(0.35, 1 - eclipseAlign / 0.14);
+            ctx.fillStyle = `rgba(127, 29, 29, ${(0.55 * shadowStrength).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(bodies.moon.x, bodies.moon.y, CONFIG.moonRadius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = `rgba(4, 7, 17, ${(0.72 * shadowStrength).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(bodies.moon.x, bodies.moon.y, CONFIG.moonRadius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        };
+
+        if (moonInFrontOfMars) {
+          drawMars();
+          drawMoon();
+        } else {
+          drawMoon();
+          drawMars();
+        }
+
+        // Non-round Satellite
+        if (state.showSatellite) {
+          ctx.save();
+          ctx.translate(bodies.sat.x, bodies.sat.y);
+          ctx.rotate(bodies.sat.angle + Math.PI * 0.5);
+          ctx.fillStyle = "#34d399";
+          ctx.fillRect(-7, -1.3, 4.5, 2.6);
+          ctx.fillRect(2.5, -1.3, 4.5, 2.6);
+          ctx.fillStyle = "#a7f3d0";
+          ctx.beginPath();
+          ctx.moveTo(0, -3.4);
+          ctx.lineTo(2.8, 0);
+          ctx.lineTo(0, 3.4);
+          ctx.lineTo(-2.8, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Spaceship
+        ctx.save();
+        ctx.translate(bodies.ship.x, bodies.ship.y);
+        ctx.rotate(bodies.shipHeading);
+        ctx.fillStyle = "#f472b6";
+        ctx.beginPath();
+        ctx.moveTo(6, 0);
+        ctx.lineTo(-4.5, -3.5);
+        ctx.lineTo(-2.5, 0);
+        ctx.lineTo(-4.5, 3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        drawLabel(ctx, "Spaceship", bodies.ship.x, bodies.ship.y + 13, "#f9a8d4");
+
+        // Shooting star
+        if (bodies.meteor.active) {
+          const m = bodies.meteor.pos;
+          const p = bodies.meteor.prev;
+          const grad = ctx.createLinearGradient(m.x, m.y, p.x, p.y);
+          grad.addColorStop(0, "rgba(165, 243, 252, 0.98)");
+          grad.addColorStop(1, "rgba(165, 243, 252, 0)");
+
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(m.x, m.y);
+          ctx.stroke();
+
+          ctx.fillStyle = "#ecfeff";
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      // =======================================================================
+      // Pane 2: Synced Sky View Renderer
+      // =======================================================================
+      function drawSkyPane(bodies) {
+        const ctx = skyCtx;
+        const w = skyCanvas.width;
+        const h = skyCanvas.height;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const horizonY = h * 0.76;
+
+        const zenithAngle = bodies.pin.angle;
+        const sunDirAngle = Math.atan2(-bodies.earth.y, -bodies.earth.x);
+        const sunDelta = wrapAngle(sunDirAngle - zenithAngle);
+        const sunElev = Math.cos(sunDelta);
+
+        const localDayFrac = normalizeAngle(sunDelta + Math.PI) / (Math.PI * 2);
+        const totalMinutes = Math.floor(localDayFrac * 24 * 60);
+        const hh = String(Math.floor(totalMinutes / 60)).padStart(2, "0");
+        const mm = String(totalMinutes % 60).padStart(2, "0");
+
+        const dayFactor = smoothstep((sunElev + 0.18) / 0.55);
+        const twilightFactor = Math.max(0, 1 - Math.abs(sunElev) / 0.34);
+
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+        const topR = Math.round(6 + 24 * dayFactor + 28 * twilightFactor);
+        const topG = Math.round(11 + 102 * dayFactor + 16 * twilightFactor);
+        const topB = Math.round(28 + 188 * dayFactor + 36 * twilightFactor);
+
+        const botR = Math.round(14 + 125 * dayFactor + 168 * twilightFactor);
+        const botG = Math.round(22 + 178 * dayFactor + 76 * twilightFactor);
+        const botB = Math.round(44 + 216 * dayFactor + 64 * twilightFactor);
+
+        skyGrad.addColorStop(0, `rgb(${topR}, ${topG}, ${topB})`);
+        skyGrad.addColorStop(1, `rgb(${botR}, ${botG}, ${botB})`);
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, horizonY);
+
+        drawStars(ctx, w, horizonY, 0, Math.max(0, 1 - dayFactor * 1.15));
+
+        const angleToX = (dirAngle) => {
+          const delta = wrapAngle(dirAngle - zenithAngle);
+          return w * 0.5 + (delta / (Math.PI * 0.65)) * (w * 0.42);
+        };
+        const elevToY = (dirAngle) => {
+          const elev = Math.cos(wrapAngle(dirAngle - zenithAngle));
+          return horizonY - Math.max(0, elev) * (horizonY - 46 * dpr);
+        };
+
+        // Sun disc + Solar Eclipse occlusion
+        const sunRadiusPx = 17 * dpr;
+        if (sunElev > -0.08) {
+          const sx = angleToX(sunDirAngle);
+          const sy = elevToY(sunDirAngle);
+          const eclipseDim = bodies.eclipse.solar ? 1 - bodies.eclipse.severity * 0.45 : 1;
+
+          const glow = ctx.createRadialGradient(sx, sy, 4, sx, sy, 68 * dpr);
+          glow.addColorStop(0, `rgba(254, 249, 195, ${(0.95 * eclipseDim).toFixed(2)})`);
+          glow.addColorStop(0.35, `rgba(251, 191, 36, ${(0.4 * eclipseDim).toFixed(2)})`);
+          glow.addColorStop(1, "rgba(251, 191, 36, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 68 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#fef08a";
+          ctx.beginPath();
+          ctx.arc(sx, sy, sunRadiusPx, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Compute apparent sky coordinates and distances from Earth for depth sorting
+        const moonDirAngle = Math.atan2(bodies.moon.y - bodies.earth.y, bodies.moon.x - bodies.earth.x);
+        const moonDelta = wrapAngle(moonDirAngle - zenithAngle);
+        const moonElev = Math.cos(moonDelta);
+        const elongation = wrapAngle(moonDirAngle - sunDirAngle);
+        const illum = (1 - Math.cos(elongation)) * 0.5;
+        const moonDist = Math.hypot(bodies.moon.x - bodies.earth.x, bodies.moon.y - bodies.earth.y);
+
+        const marsDirAngle = Math.atan2(bodies.mars.y - bodies.earth.y, bodies.mars.x - bodies.earth.x);
+        const marsElev = Math.cos(wrapAngle(marsDirAngle - zenithAngle));
+        const marsDist = Math.hypot(bodies.mars.x - bodies.earth.x, bodies.mars.y - bodies.earth.y);
+
+        const satDirAngle = Math.atan2(bodies.sat.y - bodies.earth.y, bodies.sat.x - bodies.earth.x);
+        const satElev = Math.cos(wrapAngle(satDirAngle - zenithAngle));
+        const satDist = Math.hypot(bodies.sat.x - bodies.earth.x, bodies.sat.y - bodies.earth.y);
+
+        const mr = sunRadiusPx * 0.58;
+        const mx = angleToX(moonDirAngle);
+        const my = elevToY(moonDirAngle);
+
+        const isOccludedByMoon = (objAngle, objElev, objDist, objRadiusPx) => {
+          if (moonElev <= -0.06 || objElev <= 0.02) return false;
+          if (moonDist >= objDist) return false;
+          const ox = angleToX(objAngle);
+          const oy = elevToY(objAngle);
+          return Math.hypot(ox - mx, oy - my) < mr * 0.85 + objRadiusPx * 0.4;
+        };
+
+        const drawSkyMoon = () => {
+          if (moonElev <= -0.06) return;
+          const dayFade = bodies.eclipse.solar ? 0.96 : Math.max(0.16, 1 - dayFactor * 0.78);
+
+          ctx.save();
+          ctx.globalAlpha = dayFade;
+          ctx.beginPath();
+          ctx.arc(mx, my, mr, 0, Math.PI * 2);
+          ctx.fillStyle = bodies.eclipse.lunar
+            ? "#c2410c"
+            : bodies.eclipse.solar
+              ? "#0f172a"
+              : "#e2e8f0";
+          ctx.fill();
+          ctx.clip();
+
+          const shadowShift = (0.5 - illum) * mr * 2.4;
+          ctx.fillStyle = `rgba(10, 18, 36, ${0.78 * (1 - dayFactor * 0.55)})`;
+          ctx.beginPath();
+          ctx.arc(mx + shadowShift, my, mr * 0.98, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (bodies.eclipse.lunar) {
+            ctx.fillStyle = `rgba(69, 10, 10, ${(0.55 * bodies.eclipse.severity).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(mx, my, mr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        };
+
+        const drawSkyMars = () => {
+          if (marsElev <= 0.02) return;
+          const marsR = 5.2 * dpr;
+          if (isOccludedByMoon(marsDirAngle, marsElev, marsDist, marsR)) return;
+          const px = angleToX(marsDirAngle);
+          const py = elevToY(marsDirAngle);
+          ctx.fillStyle = "#fb923c";
+          ctx.beginPath();
+          ctx.arc(px, py, marsR, 0, Math.PI * 2);
+          ctx.fill();
+          drawLabel(ctx, "Mars", px, py - 11 * dpr, "#fed7aa");
+        };
+
+        const drawSkySatellite = () => {
+          if (!state.showSatellite || satElev <= 0.12) return;
+          const satR = 3.2 * dpr;
+          if (isOccludedByMoon(satDirAngle, satElev, satDist, satR)) return;
+          const stx = angleToX(satDirAngle);
+          const sty = elevToY(satDirAngle);
+          ctx.fillStyle = "#34d399";
+          ctx.beginPath();
+          ctx.arc(stx, sty, satR, 0, Math.PI * 2);
+          ctx.fill();
+          drawLabel(ctx, "Sat", stx, sty - 9 * dpr, "#6ee7b7");
+        };
+
+        // Depth-sort Mars and Satellite against the Moon in Pane 2 (back-to-front)
+        const skyItems = [
+          { dist: marsDist, draw: drawSkyMars },
+          { dist: satDist, draw: drawSkySatellite },
+          { dist: moonDist, draw: drawSkyMoon }
+        ].sort((a, b) => b.dist - a.dist);
+
+        for (const item of skyItems) {
+          item.draw();
+        }
+
+        // Spaceship glint
+        const shipDirAngle = Math.atan2(bodies.ship.y - bodies.earth.y, bodies.ship.x - bodies.earth.x);
+        const distShipEarth = Math.hypot(bodies.ship.x - bodies.earth.x, bodies.ship.y - bodies.earth.y);
+        if (Math.cos(wrapAngle(shipDirAngle - zenithAngle)) > 0.06 && distShipEarth > 24) {
+          const shx = angleToX(shipDirAngle);
+          const shy = elevToY(shipDirAngle);
+          ctx.fillStyle = "#f472b6";
+          ctx.beginPath();
+          ctx.arc(shx, shy, 4 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+          drawLabel(ctx, "Spaceship", shx, shy - 10 * dpr, "#f9a8d4");
+        }
+
+        // Shooting star ONLY when inside observer's view cone
+        if (bodies.meteor.visibleFromPin) {
+          const mx = angleToX(bodies.meteor.dirAngle);
+          const my = elevToY(bodies.meteor.dirAngle);
+          const grad = ctx.createLinearGradient(mx, my, mx - 72 * dpr, my - 26 * dpr);
+          grad.addColorStop(0, "rgba(236, 254, 255, 0.96)");
+          grad.addColorStop(1, "rgba(165, 243, 252, 0)");
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 2.6 * dpr;
+          ctx.beginPath();
+          ctx.moveTo(mx, my);
+          ctx.lineTo(mx - 72 * dpr, my - 26 * dpr);
+          ctx.stroke();
+        }
+
+        // Ground & Horizon
+        const groundGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+        groundGrad.addColorStop(0, "#101b2d");
+        groundGrad.addColorStop(1, "#050914");
+        ctx.fillStyle = groundGrad;
+        ctx.fillRect(0, horizonY, w, h - horizonY);
+
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY);
+        ctx.lineTo(w, horizonY);
+        ctx.stroke();
+
+        ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
+        ctx.font = `600 ${Math.round(11 * dpr)}px "Inter", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.fillText("W", w * 0.16, horizonY + 18 * dpr);
+        ctx.fillText("ZENITH / S", w * 0.5, horizonY + 18 * dpr);
+        ctx.fillText("E", w * 0.84, horizonY + 18 * dpr);
+
+        const eclipseSuffix = bodies.eclipse.solar
+          ? " · Solar Eclipse"
+          : bodies.eclipse.lunar
+            ? " · Lunar Eclipse"
+            : "";
+        const phaseLabel =
+          (sunElev > 0.16 ? "Daylight" : sunElev > -0.14 ? "Twilight" : "Night") + eclipseSuffix;
+
+        if (skyMeta) skyMeta.textContent = `Local ~${hh}:${mm}`;
+        if (hudClock) hudClock.textContent = `${hh}:${mm}`;
+        if (hudPhase) hudPhase.textContent = phaseLabel;
+        if (hudMoonPhase) hudMoonPhase.textContent = `${describeMoonPhase(illum, elongation)} (${Math.round(illum * 100)}%)`;
+        if (hudLeg) hudLeg.textContent = bodies.legLabel;
+        if (hudMeteor) {
+          hudMeteor.textContent = !bodies.meteor.active
+            ? "Standby"
+            : bodies.meteor.visibleFromPin
+              ? `In View (${Math.round(bodies.meteor.u * 100)}%)`
+              : "Out of View";
+        }
+      }
+
+      function describeMoonPhase(illum, elongation) {
+        if (illum < 0.06) return "New Moon";
+        if (illum > 0.94) return "Full Moon";
+        const waxing = elongation < Math.PI;
+        if (illum < 0.44) return waxing ? "Waxing Crescent" : "Waning Crescent";
+        if (illum <= 0.56) return waxing ? "First Quarter" : "Last Quarter";
+        return waxing ? "Waxing Gibbous" : "Waning Gibbous";
+      }
+
+      // =======================================================================
+      // Controls & Pan/Zoom
+      // =======================================================================
+      function syncPlayButton() {
+        if (!btnPlayPause || !playIcon || !playLabel) return;
+        btnPlayPause.setAttribute("aria-pressed", String(!state.playing));
+        playIcon.textContent = state.playing ? "❚❚" : "▶";
+        playLabel.textContent = state.playing ? "Pause" : "Play";
+      }
+
+      if (btnPlayPause) {
+        btnPlayPause.addEventListener("click", () => {
+          state.playing = !state.playing;
+          syncPlayButton();
+        });
+      }
+
+      if (speedSlider) {
+        speedSlider.addEventListener("input", () => {
+          state.speed = parseFloat(speedSlider.value) || 0.4;
+          if (speedValue) speedValue.textContent = `${state.speed.toFixed(1)}×`;
+        });
+      }
+
+      if (btnRestart) {
+        btnRestart.addEventListener("click", () => {
+          state.simTime = 0;
+          showToast("Loop restarted at t = 0");
+        });
+      }
+
+      if (btnTrajectories) {
+        btnTrajectories.addEventListener("click", () => {
+          state.showTrajectories = !state.showTrajectories;
+          btnTrajectories.setAttribute("aria-pressed", String(state.showTrajectories));
+          showToast(state.showTrajectories ? "Trajectories visible" : "Trajectories hidden");
+        });
+      }
+
+      if (btnSatellite) {
+        btnSatellite.addEventListener("click", () => {
+          state.showSatellite = !state.showSatellite;
+          btnSatellite.setAttribute("aria-pressed", String(state.showSatellite));
+          showToast(state.showSatellite ? "Satellite visible" : "Satellite hidden");
+        });
+      }
+
+      if (btnResetCam) {
+        btnResetCam.addEventListener("click", () => {
+          state.camera.zoom = 1.0;
+          state.camera.panX = 0;
+          state.camera.panY = 0;
+          if (camMeta) camMeta.textContent = "Drag to pan · Scroll to zoom";
+          showToast("Camera reset");
+        });
+      }
+
+      orbitCanvas.addEventListener("pointerdown", (e) => {
+        state.camera.dragging = true;
+        state.camera.lastX = e.clientX;
+        state.camera.lastY = e.clientY;
+        orbitCanvas.setPointerCapture(e.pointerId);
+      });
+
+      orbitCanvas.addEventListener("pointermove", (e) => {
+        if (!state.camera.dragging) return;
+        const dx = e.clientX - state.camera.lastX;
+        const dy = e.clientY - state.camera.lastY;
+        state.camera.lastX = e.clientX;
+        state.camera.lastY = e.clientY;
+        state.camera.panX += dx;
+        state.camera.panY += dy;
+      });
+
+      orbitCanvas.addEventListener("pointerup", (e) => {
+        state.camera.dragging = false;
+        if (orbitCanvas.hasPointerCapture(e.pointerId)) {
+          orbitCanvas.releasePointerCapture(e.pointerId);
+        }
+      });
+
+      orbitCanvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        state.camera.zoom = Math.max(0.55, Math.min(2.6, state.camera.zoom * factor));
+        if (camMeta) camMeta.textContent = `Zoom ${state.camera.zoom.toFixed(2)}×`;
+      }, { passive: false });
+
+      // =======================================================================
+      // Main Animation Loop
+      // =======================================================================
+      let lastFrame = performance.now();
+
+      function tick(now) {
+        const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+        lastFrame = now;
+
+        if (state.playing) {
+          state.simTime = (state.simTime + dt * state.speed) % LOOP_DURATION;
+        }
+
+        resizeCanvases();
+        const bodies = computeBodies(state.simTime);
+
+        drawOrbitPane(bodies);
+        drawSkyPane(bodies);
+
+        const pct = Math.round(bodies.loopU * 100);
+        if (cycleBarFill) cycleBarFill.style.width = `${pct}%`;
+        if (cyclePct) cyclePct.textContent = `${pct}%`;
+
+        requestAnimationFrame(tick);
+      }
+
+      initStarfield();
+      syncPlayButton();
+      window.addEventListener("resize", resizeCanvases);
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
