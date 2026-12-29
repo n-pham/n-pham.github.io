@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Node.js Event Loop Activity Diagram</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --card: #121a2b;
+      --border: #24324d;
+      --text: #e6edf7;
+      --muted: #93a4be;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 36px 18px;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 1080px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.45rem;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+
+    .sub {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      line-height: 1.5;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    button {
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #07121f;
+    }
+
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .seg button {
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+    }
+
+    .seg button.active {
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--text);
+    }
+
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      font-family: var(--mono);
+      font-size: 0.86rem;
+    }
+
+    .time-tag { color: var(--accent); font-weight: 700; }
+    .status-text { color: var(--text); }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      margin-bottom: 12px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    .diagram-scroll {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+      padding: 10px;
+    }
+
+    svg#diagram {
+      display: block;
+      min-width: 960px;
+      width: 100%;
+      height: auto;
+      font-family: var(--mono);
+    }
+
+    .axis-label { fill: var(--muted); font-size: 11px; }
+    .header-title { fill: var(--text); font-size: 13px; font-weight: 700; }
+    .header-sub { fill: var(--muted); font-size: 10.5px; }
+    .lane-label { fill: var(--muted); font-size: 10px; }
+    .arrow-label { font-size: 10px; font-weight: 700; }
+    .grid-line { stroke: rgba(148, 163, 184, 0.14); stroke-width: 1; stroke-dasharray: 3 4; }
+    .lifeline { stroke: #64748b; stroke-width: 2.5; }
+    .db-col-line { stroke: rgba(148, 163, 184, 0.25); stroke-width: 1.5; stroke-dasharray: 4 4; }
+    .playhead { stroke: #f8fafc; stroke-width: 2; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>Node.js Event Loop — Activity &amp; Timing Diagram</h1>
+    <p class="sub">
+      Left-to-right flow for 5 <code>GET /items/:id</code> requests: Actor &rarr; Node.js (Single core) &rarr; Database (DB-1..DB-5 parallel threads). Each DB query runs for 4s.
+    </p>
+
+    <div class="controls">
+      <button id="playBtn" class="primary" type="button">Play</button>
+      <button id="resetBtn" type="button">Reset</button>
+      <div class="seg" role="group" aria-label="Playback speed">
+        <button id="speed1Btn" class="active" type="button">1x</button>
+        <button id="speed2Btn" type="button">2x</button>
+      </div>
+    </div>
+
+    <div class="status-bar" aria-live="polite">
+      <span id="timeTag" class="time-tag">t = 0.0s / 9.0s</span>
+      <span id="statusText" class="status-text">Ready — press Play to sweep the time cursor.</span>
+    </div>
+
+    <div id="legend" class="legend" aria-label="Request legend"></div>
+
+    <div class="diagram-scroll">
+      <svg id="diagram" viewBox="0 0 1040 690" role="img" aria-label="Node.js Event Loop Timing Diagram">
+        <defs></defs>
+        <g id="gridLayer"></g>
+        <g id="columnsLayer"></g>
+        <g id="arrowsLayer"></g>
+        <g id="headersLayer"></g>
+        <g id="playheadLayer"></g>
+      </svg>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      const MAX_TIME = 9;
+      const DB_DURATION = 4;
+      const NODE_WORK_DURATION = 0.22; // Single-core JS execution window for dispatch / callback
+
+      const REQUESTS = [
+        {
+          id: "REQ-1", item: 101, start: 0, color: "#38bdf8", dbIndex: 0,
+          dispatchStart: 0.00, dispatchEnd: 0.22,
+          dbStart: 0.22, dbEnd: 4.22,
+          cbStart: 4.22, cbEnd: 4.44
+        },
+        {
+          id: "REQ-2", item: 102, start: 1, color: "#34d399", dbIndex: 1,
+          dispatchStart: 1.00, dispatchEnd: 1.22,
+          dbStart: 1.22, dbEnd: 5.22,
+          cbStart: 5.22, cbEnd: 5.44
+        },
+        {
+          id: "REQ-3", item: 103, start: 2, color: "#fbbf24", dbIndex: 2,
+          dispatchStart: 2.00, dispatchEnd: 2.22,
+          dbStart: 2.22, dbEnd: 6.22,
+          cbStart: 6.22, cbEnd: 6.44
+        },
+        {
+          id: "REQ-4", item: 104, start: 2.15, color: "#c084fc", dbIndex: 3,
+          dispatchStart: 2.22, dispatchEnd: 2.44,
+          dbStart: 2.44, dbEnd: 6.44,
+          cbStart: 6.44, cbEnd: 6.66
+        },
+        {
+          id: "REQ-5", item: 105, start: 3, color: "#fb7185", dbIndex: 4,
+          dispatchStart: 3.00, dispatchEnd: 3.22,
+          dbStart: 3.22, dbEnd: 7.22,
+          cbStart: 7.22, cbEnd: 7.44
+        }
+      ];
+
+      // Build explicit non-overlapping single-core JS execution queue (dispatch & callback)
+      const SINGLE_CORE_QUEUE = REQUESTS.flatMap((req) => ([
+        {
+          req,
+          phase: "dispatch",
+          startT: req.dispatchStart,
+          endT: req.dispatchEnd
+        },
+        {
+          req,
+          phase: "callback",
+          startT: req.cbStart,
+          endT: req.cbEnd
+        }
+      ])).sort((a, b) => a.startT - b.startT);
+
+      const defsEl = document.querySelector("#diagram defs");
+      const gridLayer = document.getElementById("gridLayer");
+      const columnsLayer = document.getElementById("columnsLayer");
+      const arrowsLayer = document.getElementById("arrowsLayer");
+      const headersLayer = document.getElementById("headersLayer");
+      const playheadLayer = document.getElementById("playheadLayer");
+      const legendEl = document.getElementById("legend");
+      const playBtn = document.getElementById("playBtn");
+      const resetBtn = document.getElementById("resetBtn");
+      const speed1Btn = document.getElementById("speed1Btn");
+      const speed2Btn = document.getElementById("speed2Btn");
+      const timeTag = document.getElementById("timeTag");
+      const statusText = document.getElementById("statusText");
+
+      const HEADER_TOP = 18;
+      const AXIS_Y = 76;
+      const TOP_Y = 104;
+      const BOTTOM_Y = 656;
+      const TIME_SPAN_H = BOTTOM_Y - TOP_Y;
+
+      const ACTOR_X = 120;
+      const NODE_X = 430;
+      const DB_BOX_X = 590;
+      const DB_BOX_W = 410;
+      const DB_COLS = [0, 1, 2, 3, 4].map((i) => DB_BOX_X + 44 + i * 80);
+
+      let currentTime = 0;
+      let running = false;
+      let speed = 1;
+      let lastFrameMs = null;
+      let rafId = null;
+
+      function el(tag, attrs = {}, parent = null) {
+        const node = document.createElementNS(SVG_NS, tag);
+        Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+        if (parent) parent.appendChild(node);
+        return node;
+      }
+
+      function yAt(t) {
+        return TOP_Y + (t / MAX_TIME) * TIME_SPAN_H;
+      }
+
+      function buildMarkersAndLegend() {
+        REQUESTS.forEach((req, idx) => {
+          const markerId = `arrow-${idx}`;
+          const marker = el("marker", {
+            id: markerId,
+            viewBox: "0 0 10 10",
+            refX: "8.5",
+            refY: "5",
+            markerWidth: "7",
+            markerHeight: "7",
+            orient: "auto-start-reverse"
+          }, defsEl);
+          el("path", { d: "M 0 1.5 L 9.5 5 L 0 8.5 z", fill: req.color }, marker);
+
+          const item = document.createElement("span");
+          item.className = "legend-item";
+          item.innerHTML = `<span class="swatch" style="background:${req.color}"></span>${req.id} (arr ${req.start}s, DB ${req.dbStart.toFixed(2)}s&rarr;${req.dbEnd.toFixed(2)}s, DB-${idx + 1})`;
+          legendEl.appendChild(item);
+        });
+
+        const note = document.createElement("span");
+        note.className = "legend-item";
+        note.style.color = "#cbd5e1";
+        note.textContent = "Wait callouts: REQ-4 dispatch waits 0.07s (2.15→2.22s) behind REQ-3; REQ-4 callback queues at 6.44s behind REQ-3.";
+        legendEl.appendChild(note);
+      }
+
+      function buildStaticStructure() {
+        gridLayer.innerHTML = "";
+        columnsLayer.innerHTML = "";
+        headersLayer.innerHTML = "";
+
+        // Time axis & horizontal grid lines (0s .. 9s)
+        el("line", {
+          x1: 20, y1: AXIS_Y, x2: 1020, y2: AXIS_Y,
+          stroke: "rgba(148, 163, 184, 0.35)", "stroke-width": 1.2
+        }, gridLayer);
+
+        for (let t = 0; t <= MAX_TIME; t++) {
+          const y = yAt(t);
+          el("line", { x1: 20, y1: y, x2: 1020, y2: y, class: "grid-line" }, gridLayer);
+          const lbl = el("text", { x: 24, y: y - 4, class: "axis-label" }, gridLayer);
+          lbl.textContent = `t=${t}s`;
+        }
+
+        // Database container panel
+        el("rect", {
+          x: DB_BOX_X, y: HEADER_TOP + 42, width: DB_BOX_W, height: BOTTOM_Y - (HEADER_TOP + 42) + 12,
+          rx: 10, fill: "rgba(15, 23, 42, 0.55)", stroke: "#334155", "stroke-width": 1.4
+        }, columnsLayer);
+
+        // Actor lifeline
+        el("line", {
+          x1: ACTOR_X, y1: HEADER_TOP + 54, x2: ACTOR_X, y2: BOTTOM_Y + 8,
+          class: "lifeline", "stroke-dasharray": "6 5"
+        }, columnsLayer);
+
+        // Node.js Single core vertical lifeline (subtle dashed/gray base line)
+        el("line", {
+          x1: NODE_X, y1: HEADER_TOP + 54, x2: NODE_X, y2: BOTTOM_Y + 8,
+          class: "lifeline", stroke: "#475569", "stroke-dasharray": "4 4"
+        }, columnsLayer);
+
+        // DB-1 .. DB-5 parallel threads
+        DB_COLS.forEach((cx, i) => {
+          el("line", { x1: cx, y1: HEADER_TOP + 68, x2: cx, y2: BOTTOM_Y + 4, class: "db-col-line" }, columnsLayer);
+          const lbl = el("text", { x: cx, y: HEADER_TOP + 62, "text-anchor": "middle", class: "lane-label" }, headersLayer);
+          lbl.textContent = `DB-${i + 1}`;
+        });
+
+        const drawHeader = (x, title, sub, width = 140) => {
+          el("rect", {
+            x: x - width / 2, y: HEADER_TOP, width, height: 42, rx: 8,
+            fill: "#18243b", stroke: "#3b527a", "stroke-width": 1.3
+          }, headersLayer);
+          const t = el("text", { x, y: HEADER_TOP + 18, "text-anchor": "middle", class: "header-title" }, headersLayer);
+          t.textContent = title;
+          const s = el("text", { x, y: HEADER_TOP + 33, "text-anchor": "middle", class: "header-sub" }, headersLayer);
+          s.textContent = sub;
+        };
+
+        drawHeader(ACTOR_X, "Actor", "Client", 110);
+        drawHeader(NODE_X, "Node.js", "Single core", 150);
+        drawHeader(DB_BOX_X + DB_BOX_W / 2, "Database", "5 parallel threads", 220);
+      }
+
+      function drawWaitCallout(t, triggerT, yTop, yBottom, label, color) {
+        if (t < triggerT) return;
+        const xBracket = NODE_X - 38;
+        const h = Math.max(8, yBottom - yTop);
+        el("path", {
+          d: `M ${NODE_X - 10} ${yTop} L ${xBracket} ${yTop} L ${xBracket} ${yBottom} L ${NODE_X - 10} ${yBottom}`,
+          fill: "none",
+          stroke: color,
+          "stroke-width": 1.6,
+          "stroke-dasharray": "2 2",
+          opacity: 0.9
+        }, arrowsLayer);
+        const txt = el("text", {
+          x: xBracket - 5,
+          y: yTop + h / 2 + 3,
+          "text-anchor": "end",
+          fill: color,
+          class: "arrow-label"
+        }, arrowsLayer);
+        txt.textContent = label;
+      }
+
+      function drawArrowsForTime(t) {
+        arrowsLayer.innerHTML = "";
+
+        // Draw non-overlapping colored vertical activity segments directly on Node.js's single-core lifeline
+        let activeCoreSegment = null;
+        SINGLE_CORE_QUEUE.forEach((seg) => {
+          const segEndClamped = Math.min(t, seg.endT);
+          if (segEndClamped <= seg.startT) return;
+
+          const y1 = yAt(seg.startT);
+          const y2 = yAt(segEndClamped);
+
+          el("line", {
+            x1: NODE_X,
+            y1,
+            x2: NODE_X,
+            y2: Math.max(y1 + 2, y2),
+            stroke: seg.req.color,
+            "stroke-width": 8.5,
+            "stroke-linecap": "butt"
+          }, arrowsLayer);
+
+          if (t >= seg.startT && t <= seg.endT + 0.02) {
+            activeCoreSegment = seg;
+          }
+        });
+
+        // Wait brackets on Node.js side for REQ-4 dispatch & callback serialization
+        const req3 = REQUESTS[2];
+        const req4 = REQUESTS[3];
+        drawWaitCallout(
+          t,
+          req4.start,
+          yAt(req4.start),
+          yAt(req4.dispatchStart),
+          "wait 0.07s",
+          req4.color
+        );
+        drawWaitCallout(
+          t,
+          req4.dbEnd,
+          yAt(req3.cbStart),
+          yAt(req4.cbStart),
+          "queued behind REQ-3 cb",
+          req4.color
+        );
+
+        // Highlight the currently executing request on the single core
+        if (activeCoreSegment) {
+          const yCore = yAt(Math.min(t, activeCoreSegment.endT));
+          el("circle", {
+            cx: NODE_X,
+            cy: yCore,
+            r: 6.5,
+            fill: activeCoreSegment.req.color,
+            stroke: "#0b101b",
+            "stroke-width": 2
+          }, arrowsLayer);
+
+          const coreBadge = el("text", {
+            x: NODE_X + 16,
+            y: yCore + 3,
+            "text-anchor": "start",
+            fill: activeCoreSegment.req.color,
+            class: "arrow-label"
+          }, arrowsLayer);
+          coreBadge.textContent = `${activeCoreSegment.req.id} ${activeCoreSegment.phase === "dispatch" ? "dispatch" : "cb"}`;
+        }
+
+        REQUESTS.forEach((req, idx) => {
+          const marker = `url(#arrow-${idx})`;
+          const dbX = DB_COLS[req.dbIndex];
+
+          if (t < req.start) return;
+
+          const yArrival = yAt(req.start);
+          const yDispatchStart = yAt(req.dispatchStart);
+          const yDbStart = yAt(req.dbStart);
+          const yDbEnd = yAt(req.dbEnd);
+          const yCbEnd = yAt(req.cbEnd);
+          const yCurrent = yAt(Math.min(t, req.dbEnd));
+
+          // Subtle arrival tick on Node.js lifeline (especially visible for REQ-4 at 2.15s)
+          el("line", {
+            x1: NODE_X - 10, y1: yArrival, x2: NODE_X + 10, y2: yArrival,
+            stroke: req.color, "stroke-width": 2
+          }, arrowsLayer);
+
+          // 1. Actor -> Node.js horizontal arrival arrow
+          el("line", {
+            x1: ACTOR_X + 8, y1: yArrival, x2: NODE_X - 11, y2: yArrival,
+            stroke: req.color, "stroke-width": 2.4, "marker-end": marker
+          }, arrowsLayer);
+          const t1 = el("text", { x: (ACTOR_X + NODE_X) / 2, y: yArrival - 6, "text-anchor": "middle", fill: req.color, class: "arrow-label" }, arrowsLayer);
+          t1.textContent = `${req.id} GET /items/${req.item} (t=${req.start.toFixed(2)}s)`;
+
+          // 2. Node.js -> Database column dispatch arrow (starts after single-core dispatch window)
+          if (t >= req.dispatchStart) {
+            const yDispatch = yDispatchStart + 4;
+            el("line", {
+              x1: NODE_X + 11, y1: yDispatch, x2: dbX - 7, y2: yDispatch,
+              stroke: req.color, "stroke-width": 2.2, "marker-end": marker
+            }, arrowsLayer);
+
+            // 3. Vertical arrow going down inside DB column for 4 seconds
+            el("line", {
+              x1: dbX, y1: yDispatch + 6, x2: dbX, y2: Math.max(yDispatch + 8, yCurrent - 4),
+              stroke: req.color, "stroke-width": 4.2, "stroke-linecap": "round", opacity: 0.9
+            }, arrowsLayer);
+          }
+
+          if (t >= req.dbEnd) {
+            // Arrowhead at bottom of 4s DB work
+            el("line", {
+              x1: dbX, y1: yDbEnd - 12, x2: dbX, y2: yDbEnd - 2,
+              stroke: req.color, "stroke-width": 2.6, "marker-end": marker
+            }, arrowsLayer);
+
+            // 4. Return arrow: Database -> Node.js
+            el("line", {
+              x1: dbX - 7, y1: yDbEnd, x2: NODE_X + 11, y2: yDbEnd,
+              stroke: req.color, "stroke-width": 2.2, "stroke-dasharray": "5 3", "marker-end": marker
+            }, arrowsLayer);
+          }
+
+          if (t >= req.cbEnd) {
+            // 5. Response arrow: Node.js -> Actor (after single-core callback completes)
+            const yReturnActor = yCbEnd + 6;
+            el("line", {
+              x1: NODE_X - 11, y1: yReturnActor, x2: ACTOR_X + 8, y2: yReturnActor,
+              stroke: req.color, "stroke-width": 2.4, "stroke-dasharray": "5 3", "marker-end": marker
+            }, arrowsLayer);
+            const tRet = el("text", { x: (ACTOR_X + NODE_X) / 2, y: yReturnActor - 5, "text-anchor": "middle", fill: req.color, class: "arrow-label" }, arrowsLayer);
+            tRet.textContent = `${req.id} 200 OK`;
+          }
+        });
+      }
+
+      function drawPlayhead(t) {
+        playheadLayer.innerHTML = "";
+        const y = yAt(t);
+        el("line", { x1: 20, y1: y, x2: 1020, y2: y, class: "playhead" }, playheadLayer);
+        el("circle", { cx: 20, cy: y, r: 5, fill: "#38bdf8" }, playheadLayer);
+      }
+
+      function updateStatus(t) {
+        timeTag.textContent = `t = ${t.toFixed(1)}s / ${MAX_TIME}.0s`;
+        const activeDb = REQUESTS
+          .filter(r => t >= r.dbStart && t < r.dbEnd)
+          .map(r => `${r.id}@DB-${r.dbIndex + 1}`);
+
+        const coreWork = SINGLE_CORE_QUEUE.find(seg => t >= seg.startT && t <= seg.endT + 0.02);
+
+        if (t >= MAX_TIME) {
+          statusText.textContent = "Complete — all 5 requests serialized on single core; REQ-4 waited on both dispatch (2.15→2.22s) and callback (6.44s).";
+        } else if (coreWork) {
+          const isCb = coreWork.phase === "callback";
+          statusText.textContent = `Single core active: ${coreWork.req.id} (${isCb ? "callback" : "dispatch"}) | DB threads: ${activeDb.join(", ") || "none"}`;
+        } else if (activeDb.length > 0) {
+          statusText.textContent = `Single core idle (waiting on DB) | DB threads running: ${activeDb.join(", ")}`;
+        } else {
+          statusText.textContent = "Waiting for next request.";
+        }
+      }
+
+      function render(t) {
+        drawArrowsForTime(t);
+        drawPlayhead(t);
+        updateStatus(t);
+      }
+
+      function tick(nowMs) {
+        if (!running) return;
+        if (lastFrameMs === null) lastFrameMs = nowMs;
+        const dtSec = ((nowMs - lastFrameMs) / 1000) * speed;
+        lastFrameMs = nowMs;
+
+        currentTime = Math.min(MAX_TIME, currentTime + dtSec);
+        render(currentTime);
+
+        if (currentTime >= MAX_TIME) {
+          running = false;
+          playBtn.textContent = "Replay";
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function playPause() {
+        if (currentTime >= MAX_TIME) {
+          currentTime = 0;
+          render(0);
+        }
+        running = !running;
+        playBtn.textContent = running ? "Pause" : "Play";
+        if (running) {
+          lastFrameMs = null;
+          rafId = requestAnimationFrame(tick);
+        } else if (rafId) {
+          cancelAnimationFrame(rafId);
+        }
+      }
+
+      function reset() {
+        running = false;
+        if (rafId) cancelAnimationFrame(rafId);
+        lastFrameMs = null;
+        currentTime = 0;
+        playBtn.textContent = "Play";
+        render(0);
+      }
+
+      playBtn.addEventListener("click", playPause);
+      resetBtn.addEventListener("click", reset);
+
+      speed1Btn.addEventListener("click", () => {
+        speed = 1;
+        speed1Btn.classList.add("active");
+        speed2Btn.classList.remove("active");
+      });
+
+      speed2Btn.addEventListener("click", () => {
+        speed = 2;
+        speed2Btn.classList.add("active");
+        speed1Btn.classList.remove("active");
+      });
+
+      buildMarkersAndLegend();
+      buildStaticStructure();
+      render(0);
+    })();
+  </script>
+</body>
+</html>
