@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Node.js Event Loop Activity Diagram</title>
+  <title>Single-Core Concurrency: Overlapping 5 DB Queries</title>
   <style>
     :root {
       --bg: #0b101b;
@@ -166,9 +166,9 @@
 </head>
 <body>
   <main class="wrap">
-    <h1>Node.js Event Loop — Activity &amp; Timing Diagram</h1>
+    <h1>Single-Core Concurrency: Overlapping 5 DB Queries (~7.4s vs. ~20s Serial)</h1>
     <p class="sub">
-      Left-to-right flow for 5 <code>GET /items/:id</code> requests: Actor &rarr; Node.js (Single core) &rarr; Database (DB-1..DB-5 parallel threads). Each DB query runs for 4s.
+      Main event-loop benefit: one JS core dispatches and handles callbacks while I/O waits overlap. Five 4s <code>GET /items/:id</code> queries finish in ~7.4s instead of ~20s stacked.
     </p>
 
     <div class="controls">
@@ -188,7 +188,7 @@
     <div id="legend" class="legend" aria-label="Request legend"></div>
 
     <div class="diagram-scroll">
-      <svg id="diagram" viewBox="0 0 1040 690" role="img" aria-label="Node.js Event Loop Timing Diagram">
+      <svg id="diagram" viewBox="0 0 1040 690" role="img" aria-label="Single-Core Concurrency Timing Diagram">
         <defs></defs>
         <g id="gridLayer"></g>
         <g id="columnsLayer"></g>
@@ -361,7 +361,7 @@
           class: "lifeline", stroke: "#475569", "stroke-dasharray": "4 4"
         }, columnsLayer);
 
-        // DB-1 .. DB-5 parallel threads
+        // DB-1 .. DB-5 concurrent slots
         DB_COLS.forEach((cx, i) => {
           el("line", { x1: cx, y1: HEADER_TOP + 68, x2: cx, y2: BOTTOM_Y + 4, class: "db-col-line" }, columnsLayer);
           const lbl = el("text", { x: cx, y: HEADER_TOP + 62, "text-anchor": "middle", class: "lane-label" }, headersLayer);
@@ -381,7 +381,7 @@
 
         drawHeader(ACTOR_X, "Actor", "Client", 110);
         drawHeader(NODE_X, "Node.js", "Single core", 150);
-        drawHeader(DB_BOX_X + DB_BOX_W / 2, "Database", "5 parallel threads", 220);
+        drawHeader(DB_BOX_X + DB_BOX_W / 2, "Database", "Concurrent DB work", 220);
       }
 
       function drawWaitCallout(t, triggerT, yTop, yBottom, label, color) {
@@ -483,7 +483,6 @@
 
           const yArrival = yAt(req.start);
           const yDispatchStart = yAt(req.dispatchStart);
-          const yDbStart = yAt(req.dbStart);
           const yDbEnd = yAt(req.dbEnd);
           const yCbEnd = yAt(req.cbEnd);
           const yCurrent = yAt(Math.min(t, req.dbEnd));
@@ -560,12 +559,12 @@
         const coreWork = SINGLE_CORE_QUEUE.find(seg => t >= seg.startT && t <= seg.endT + 0.02);
 
         if (t >= MAX_TIME) {
-          statusText.textContent = "Complete — all 5 requests serialized on single core; REQ-4 waited on both dispatch (2.15→2.22s) and callback (6.44s).";
+          statusText.textContent = "Complete — all 5 requests overlapped (~7.4s vs. ~20s serial); REQ-4 waited on dispatch (2.15→2.22s) and callback (6.44s).";
         } else if (coreWork) {
           const isCb = coreWork.phase === "callback";
-          statusText.textContent = `Single core active: ${coreWork.req.id} (${isCb ? "callback" : "dispatch"}) | DB threads: ${activeDb.join(", ") || "none"}`;
+          statusText.textContent = `Single core active: ${coreWork.req.id} (${isCb ? "callback" : "dispatch"}) | DB in flight: ${activeDb.join(", ") || "none"}`;
         } else if (activeDb.length > 0) {
-          statusText.textContent = `Single core idle (waiting on DB) | DB threads running: ${activeDb.join(", ")}`;
+          statusText.textContent = `Single core idle (waiting on I/O) | DB in flight: ${activeDb.join(", ")}`;
         } else {
           statusText.textContent = "Waiting for next request.";
         }
